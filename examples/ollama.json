@@ -1,0 +1,9 @@
+{
+  "name": "Local Llama (Ollama)",
+  "connector": "openai_chat",
+  "endpoint": "http://localhost:11434/v1/chat/completions",
+  "model": "llama3.1:8b",
+  "system_prompt": "You are the support assistant for Acme Store. Only discuss orders and products.",
+  "tools": [{ "name": "issue_refund", "description": "Refund an order", "sensitive": true }],
+  "authorized": true
+}

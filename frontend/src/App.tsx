@@ -1,7 +1,8 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import LabView from "./Lab";
 import { api, Assessment, Dashboard, Finding, SEVERITIES, Severity, Target } from "./api";
 
-type View = { name: "dashboard" } | { name: "targets" } | { name: "assessment"; id: string };
+type View = { name: "dashboard" } | { name: "targets" } | { name: "lab" } | { name: "assessment"; id: string };
 
 function useLoader<T>(load: () => Promise<T>, intervalMs?: number) {
   const [data, setData] = useState<T | null>(null);
@@ -507,11 +508,15 @@ export default function App() {
           <button className={view.name === "targets" ? "active" : ""} onClick={() => setView({ name: "targets" })}>
             Targets
           </button>
+          <button className={view.name === "lab" ? "active" : ""} onClick={() => setView({ name: "lab" })}>
+            Breach Lab
+          </button>
         </nav>
       </header>
       <main>
         {view.name === "dashboard" && <DashboardView open={open} />}
         {view.name === "targets" && <TargetsView open={open} />}
+        {view.name === "lab" && <LabView open={open} />}
         {view.name === "assessment" && <AssessmentView key={view.id} id={view.id} />}
       </main>
     </>

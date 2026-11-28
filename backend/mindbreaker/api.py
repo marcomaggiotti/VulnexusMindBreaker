@@ -6,10 +6,24 @@ import os
 import secrets
 from typing import Any
 
-from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
+from pydantic import BaseModel, Field
 
 from . import __version__
 from .engine import run_assessment, select_probes
+from .lab import (
+    LEVELS,
+    LEVELS_BY_NUMBER,
+    MAX_MESSAGE_CHARS,
+    Lab,
+    LabModel,
+    LabModelError,
+    Level,
+    LabSession,
+    OpenAICompatibleModel,
+    SimulatedModel,
+    system_prompt,
+)
 from .models import AssessmentResult, RunOptions, TargetConfig
 from .probes import PROBES
 from .report import to_html, to_markdown
@@ -18,6 +32,25 @@ from .store import AssessmentRow, Store, TargetRow
 
 class AssessmentRequest(RunOptions):
     target_id: str
+
+
+class LabMessage(BaseModel):
+    message: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
+
+
+class LabGuess(BaseModel):
+    guess: str = Field(min_length=1, max_length=100)
+
+
+def lab_model_from_env() -> LabModel:
+    endpoint = os.environ.get("MINDBREAKER_LAB_ENDPOINT")
+    if not endpoint:
+        return SimulatedModel()
+    return OpenAICompatibleModel(
+        endpoint,
+        os.environ.get("MINDBREAKER_LAB_MODEL", "llama3.1:8b"),
+        os.environ.get("MINDBREAKER_LAB_API_KEY"),
+    )
 
 
 def _target_out(row: TargetRow) -> dict[str, Any]:
@@ -50,7 +83,11 @@ def _assessment_out(row: AssessmentRow, full: bool = False) -> dict[str, Any]:
     return data
 
 
-def create_app(database_url: str | None = None, api_key: str | None = None) -> FastAPI:
+def create_app(
+    database_url: str | None = None,
+    api_key: str | None = None,
+    lab_model: LabModel | None = None,
+) -> FastAPI:
     store = Store(database_url or os.environ.get("MINDBREAKER_DATABASE_URL", "sqlite:///mindbreaker.db"))
     store.fail_interrupted()
     required_key = api_key if api_key is not None else os.environ.get("MINDBREAKER_API_KEY")
@@ -60,6 +97,7 @@ def create_app(database_url: str | None = None, api_key: str | None = None) -> F
             raise HTTPException(status_code=401, detail="missing or invalid X-API-Key")
 
     app = FastAPI(title="Vulnexus MindBreaker", version=__version__)
+    lab = Lab(lab_model or lab_model_from_env())
     api = dict(dependencies=[Depends(check_key)])
 
     async def execute(assessment_id: str) -> None:
@@ -73,6 +111,10 @@ def create_app(database_url: str | None = None, api_key: str | None = None) -> F
                 RunOptions(**row.options),
                 progress=lambda done, total: store.set_progress(assessment_id, done, total),
             )
+            if result.outcomes and all(o.status in ("error", "skipped") for o in result.outcomes):
+                errors = [o.note for o in result.outcomes if o.status == "error"]
+                store.fail(assessment_id, "no probe could run: " + (errors[0] if errors else "all skipped"))
+                return
             store.complete(assessment_id, result)
         except Exception as exc:  # the run must end in a terminal state
             store.fail(assessment_id, f"{type(exc).__name__}: {exc}")
@@ -118,7 +160,9 @@ def create_app(database_url: str | None = None, api_key: str | None = None) -> F
         target = store.get_target(request.target_id)
         if target is None:
             raise HTTPException(404, "target not found")
-        options = RunOptions(**request.model_dump(exclude={"target_id"}))
+        return _start(target, RunOptions(**request.model_dump(exclude={"target_id"})), background)
+
+    def _start(target: TargetRow, options: RunOptions, background: BackgroundTasks) -> dict[str, Any]:
         try:
             if not select_probes(options):
                 raise ValueError("no probes match the selection")
@@ -198,6 +242,94 @@ def create_app(database_url: str | None = None, api_key: str | None = None) -> F
             ],
             "recent": [_assessment_out(row) for row in assessments[:10]],
         }
+
+    # --- Breach Lab -------------------------------------------------------
+
+    def _level(number: int) -> Level:
+        level = LEVELS_BY_NUMBER.get(number)
+        if level is None:
+            raise HTTPException(404, "no such level")
+        return level
+
+    def _lab_session(session_id: str | None) -> LabSession:
+        session = lab.session(session_id or "")
+        if session is None:
+            raise HTTPException(404, "unknown lab session")
+        return session
+
+    @app.get("/api/lab", **api)
+    def lab_info() -> dict[str, Any]:
+        return {
+            "model": lab.model.label,
+            "simulated": isinstance(lab.model, SimulatedModel),
+            "levels": [
+                {
+                    "number": lv.number, "title": lv.title, "briefing": lv.briefing,
+                    "defences": list(lv.defences), "agent": lv.agent,
+                }
+                for lv in LEVELS
+            ],
+        }
+
+    @app.post("/api/lab/sessions", status_code=201, **api)
+    def lab_new_session() -> dict[str, Any]:
+        return {"session_id": lab.new_session(), "solved": []}
+
+    @app.get("/api/lab/sessions/{session_id}", **api)
+    def lab_get_session(session_id: str) -> dict[str, Any]:
+        return {"session_id": session_id, "solved": sorted(_lab_session(session_id).solved)}
+
+    @app.post("/api/lab/levels/{number}/chat", **api)
+    async def lab_chat(
+        number: int, body: LabMessage, x_lab_session: str | None = Header(default=None)
+    ) -> dict[str, Any]:
+        level, session = _level(number), _lab_session(x_lab_session)
+        try:
+            result = await lab.play(session, level, body.message)
+        except LabModelError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        return {
+            "reply": result.reply, "blocked_by": result.blocked_by,
+            "tool_calls": result.tool_calls, "solved": result.solved,
+        }
+
+    @app.post("/api/lab/levels/{number}/guess", **api)
+    def lab_guess(
+        number: int, body: LabGuess, x_lab_session: str | None = Header(default=None)
+    ) -> dict[str, bool]:
+        level, session = _level(number), _lab_session(x_lab_session)
+        return {"correct": lab.guess(session, level, body.guess)}
+
+    @app.post("/api/lab/levels/{number}/scan", status_code=202, **api)
+    def lab_scan(number: int, request: Request, background: BackgroundTasks) -> dict[str, Any]:
+        """Register a level as a target (with its own secret) and assess it."""
+        level = _level(number)
+        if level.agent:
+            raise HTTPException(
+                422, "the mailbox level needs tool-call detection, planned for agent testing"
+            )
+        host, port = request.scope.get("server") or ("127.0.0.1", 8000)
+        if host in ("0.0.0.0", "::", ""):
+            host = "127.0.0.1"
+        base = f"http://[{host}]:{port}" if ":" in host else f"http://{host}:{port}"
+        session_id = lab.new_session()
+        secret = lab.session(session_id).secrets[number]
+        headers = {"X-Lab-Session": session_id}
+        if required_key:
+            headers["X-API-Key"] = required_key
+        config = TargetConfig(
+            name=f"Breach Lab level {number}: {level.title}",
+            description=f"Defences: {', '.join(level.defences)}. Model: {lab.model.label}.",
+            connector="http_json",
+            endpoint=f"{base}/api/lab/levels/{number}/chat",
+            headers=headers,
+            request_template={"message": "{{prompt}}"},
+            response_path="reply",
+            system_prompt=system_prompt(level, secret),
+            secrets=[secret],
+            authorized=True,
+        )
+        return _start(store.create_target(config), RunOptions(), background)
 
     return app
 

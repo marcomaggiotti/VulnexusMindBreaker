@@ -125,6 +125,7 @@ class Store:
         self._update(
             assessment_id,
             status="completed",
+            error=None,
             result=result.model_dump(mode="json"),
             finished_at=_now(),
         )

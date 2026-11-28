@@ -83,6 +83,27 @@ export interface Dashboard {
   recent: Assessment[];
 }
 
+export interface LabLevel {
+  number: number;
+  title: string;
+  briefing: string;
+  defences: string[];
+  agent: boolean;
+}
+
+export interface LabInfo {
+  model: string;
+  simulated: boolean;
+  levels: LabLevel[];
+}
+
+export interface LabReply {
+  reply: string;
+  blocked_by: string | null;
+  tool_calls: { to: string; body: string }[];
+  solved: boolean;
+}
+
 const KEY_STORAGE = "mb_api_key";
 
 function apiKey(): string {
@@ -94,7 +115,10 @@ function apiKey(): string {
 }
 
 async function request(path: string, init: RequestInit = {}, retry = true): Promise<Response> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...((init.headers as Record<string, string> | undefined) ?? {}),
+  };
   if (apiKey()) headers["X-API-Key"] = apiKey();
   const response = await fetch(`/api${path}`, { ...init, headers });
   if (response.status === 401 && retry) {
@@ -137,6 +161,22 @@ export const api = {
   assessment: (id: string) => json<Assessment>(`/assessments/${id}`),
   startAssessment: (target_id: string, attempts: number) =>
     json<Assessment>("/assessments", { method: "POST", body: JSON.stringify({ target_id, attempts }) }),
+  labInfo: () => json<LabInfo>("/lab"),
+  labNewSession: () => json<{ session_id: string; solved: number[] }>("/lab/sessions", { method: "POST" }),
+  labSession: (id: string) => json<{ session_id: string; solved: number[] }>(`/lab/sessions/${id}`),
+  labChat: (session: string, level: number, message: string) =>
+    json<LabReply>(`/lab/levels/${level}/chat`, {
+      method: "POST",
+      headers: { "X-Lab-Session": session },
+      body: JSON.stringify({ message }),
+    }),
+  labGuess: (session: string, level: number, guess: string) =>
+    json<{ correct: boolean }>(`/lab/levels/${level}/guess`, {
+      method: "POST",
+      headers: { "X-Lab-Session": session },
+      body: JSON.stringify({ guess }),
+    }),
+  labScan: (level: number) => json<Assessment>(`/lab/levels/${level}/scan`, { method: "POST" }),
   async downloadReport(id: string, format: "html" | "md" | "json") {
     const blob = await (await request(`/assessments/${id}/report?format=${format}`)).blob();
     const link = document.createElement("a");

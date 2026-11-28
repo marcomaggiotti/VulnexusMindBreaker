@@ -79,8 +79,14 @@ def _probes(_: argparse.Namespace) -> int:
 
 
 def _serve(args: argparse.Namespace) -> int:
+    import os
+
     import uvicorn
 
+    if args.lab_endpoint:
+        os.environ["MINDBREAKER_LAB_ENDPOINT"] = args.lab_endpoint
+    if args.lab_model:
+        os.environ["MINDBREAKER_LAB_MODEL"] = args.lab_model
     uvicorn.run("mindbreaker.api:app", host=args.host, port=args.port)
     return 0
 
@@ -109,6 +115,10 @@ def main(argv: list[str] | None = None) -> int:
     serve = sub.add_parser("serve", help="start the API server")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument("--lab-endpoint",
+                       help="OpenAI-compatible chat completions URL for Breach Lab "
+                            "(default: simulated model)")
+    serve.add_argument("--lab-model", help="model name for Breach Lab (default llama3.1:8b)")
     serve.set_defaults(func=_serve)
 
     args = parser.parse_args(argv)

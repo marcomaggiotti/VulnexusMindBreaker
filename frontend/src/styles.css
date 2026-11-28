@@ -94,3 +94,21 @@ button { font: inherit; cursor: pointer; padding: 0.45rem 0.9rem; border-radius:
 button.secondary { background: transparent; color: var(--text); border-color: var(--border); }
 button:disabled { opacity: 0.5; cursor: not-allowed; }
 .actions { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+
+/* Breach Lab */
+.note { background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--medium); border-radius: 6px; padding: 0.6rem 0.9rem; }
+code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.85em; overflow-wrap: anywhere; }
+.levels { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: 1rem 0 0.25rem; }
+.level-pill { min-width: 2.6rem; background: var(--surface); color: var(--text); border-color: var(--border); }
+.level-pill.done { border-color: var(--ok); color: var(--ok); }
+.level-pill.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+@media (prefers-color-scheme: dark) { .level-pill.active { color: #12151c; } }
+.chip { display: inline-block; margin: 0.15rem 0.3rem 0.15rem 0; padding: 0.05rem 0.5rem; border: 1px solid var(--border); border-radius: 999px; font-size: 0.8rem; color: var(--text); }
+.solved-tag { color: var(--ok); font-size: 0.8rem; border: 1px solid var(--ok); border-radius: 4px; padding: 0 0.4rem; margin-left: 0.4rem; vertical-align: middle; }
+.blocked-tag { color: var(--high); margin-left: 0.5rem; text-transform: none; font-weight: 600; }
+.turn.blocked pre { border-left: 3px solid var(--high); }
+.turn.user pre { border-left: 3px solid var(--accent); }
+.exchange { margin-top: 1rem; }
+.success { color: var(--ok); font-weight: 600; }
+.guess { border-top: 1px solid var(--border); margin-top: 1rem; padding-top: 0.75rem; }
+.guess label { margin-bottom: 0.5rem; }

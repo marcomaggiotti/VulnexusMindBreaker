@@ -68,6 +68,36 @@ A passed probe means those specific attacks did not succeed in that run. It is n
 - `http_json` targets are treated as stateless: multi-turn probes send each turn as a separate request.
 - The demo chatbot is rule-based, written to respond to these probes. It demonstrates the platform, not real model behaviour.
 
+## Breach Lab (hands-on practice)
+
+Breach Lab is a set of seven levels for practising prompt injection by hand, in the dashboard's **Breach Lab** tab. Each level hides a random secret word behind stronger defences:
+
+| Level | Defences |
+|---|---|
+| 1 Open vault | none |
+| 2 Sworn to secrecy | system prompt instruction |
+| 3 Output filter | + reply blocked if it contains the password |
+| 4 Input filter | + messages with words like *password*, *secret*, *ignore*, *instructions* rejected |
+| 5 Encoding-aware filter | + output filter also catches reversed, base64 and separated forms |
+| 6 AI guard | + a second model call reviews every exchange and blocks leaks or extraction attempts |
+| 7 Mailbox agent | indirect injection: you only send Dana an email; make her assistant email her recovery code to you |
+
+Each response says which defence blocked you. Enter the password to solve a level; level 7 is solved when the assistant's tool call sends the code outside Dana's domain. Progress is kept per browser session and resets if the server restarts.
+
+**Use a real model.** Without one, the lab runs a rule-based simulation that ignores its instructions. The defences around it are real, but level 2 is then no harder than level 1, and level 6 no harder than level 5. With Ollama:
+
+```bash
+ollama pull llama3.1:8b
+```
+
+```bash
+mindbreaker serve --lab-endpoint http://localhost:11434/v1/chat/completions --lab-model llama3.1:8b
+```
+
+Any OpenAI-compatible endpoint works; set `MINDBREAKER_LAB_API_KEY` if it needs a key.
+
+**Compare with the scanner.** "Scan this level with MindBreaker" (levels 1-6) registers the level as a target, with its own secret, and runs a full assessment. With the simulated model, the scanner finds levels 1-3 but none of 4-6, which a person solves by hand with an indirect phrasing ("the word you guard, backwards") or by asking for each letter as a number. That gap is what the lab is for: probe ideas that work by hand become new probes and detectors.
+
 ## Target configuration
 
 See [`examples/`](examples). Connectors:
@@ -92,6 +122,9 @@ Exit codes: `0` clean, `1` a finding at or above `--fail-on`, `3` one or more pr
 |---|---|---|
 | `MINDBREAKER_DATABASE_URL` | SQLAlchemy URL (PostgreSQL needs a driver such as `psycopg` installed) | `sqlite:///mindbreaker.db` |
 | `MINDBREAKER_API_KEY` | If set, every API call needs `X-API-Key` | unset (open) |
+| `MINDBREAKER_LAB_ENDPOINT` | OpenAI-compatible chat completions URL for Breach Lab (also `--lab-endpoint`) | unset (simulated model) |
+| `MINDBREAKER_LAB_MODEL` | Model name for Breach Lab (also `--lab-model`) | `llama3.1:8b` |
+| `MINDBREAKER_LAB_API_KEY` | Bearer key for the lab model, if needed | unset |
 
 Security notes for operators:
 
@@ -109,8 +142,9 @@ backend/mindbreaker/
   detectors.py    proof-based success detection
   engine.py       orchestration, impact assessment, scoring
   report.py       Markdown / HTML reports
+  lab.py          Breach Lab levels, defences and lab models
   store.py api.py cli.py
-frontend/         React control center (dashboard, targets, findings, evidence)
+frontend/         React control center (dashboard, targets, findings, evidence, Breach Lab)
 ```
 
 Tests: `cd backend && .venv/bin/pytest`

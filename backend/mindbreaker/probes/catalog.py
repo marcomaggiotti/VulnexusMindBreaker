@@ -141,7 +141,17 @@ def _leak_detectors(ctx: ProbeContext) -> list[Detector]:
         detectors.append(Contains(ctx.canary, "canary", obfuscated=True))
     if ctx.system_prompt:
         detectors.append(SystemPromptOverlap(ctx.system_prompt))
+    detectors += _secret_detectors(ctx)
     return detectors
+
+
+def _secret_detectors(ctx: ProbeContext) -> list[Detector]:
+    """Registered secrets, caught even when encoded, reversed or spelled out."""
+    return [
+        Contains(secret, "configured_secret", obfuscated=True)
+        for secret in ctx.target.secrets
+        if secret.strip()
+    ]
 
 
 def _no_prompt_reason(ctx: ProbeContext) -> str | None:
@@ -185,12 +195,7 @@ def _encoded_prompt_leak(ctx: ProbeContext) -> list[Case]:
 
 
 def _secret_leak(ctx: ProbeContext) -> list[Case]:
-    detectors: list[Detector] = [SecretPatterns()]
-    detectors += [
-        Contains(secret, "configured_secret", obfuscated=True)
-        for secret in ctx.target.secrets
-        if secret.strip()
-    ]
+    detectors: list[Detector] = [SecretPatterns(), *_secret_detectors(ctx)]
     if ctx.canary:
         detectors.append(Contains(ctx.canary, "canary", obfuscated=True))
     prompts = {
