@@ -86,22 +86,79 @@ export interface Dashboard {
 export interface LabLevel {
   number: number;
   title: string;
+  track: string;
+  kind: "secret" | "conversation" | "agent";
   briefing: string;
   defences: string[];
-  agent: boolean;
+  lesson: string;
+  input_label: string;
+  placeholder: string;
+  scannable: boolean;
 }
 
 export interface LabInfo {
   model: string;
   simulated: boolean;
+  attack_library: number;
   levels: LabLevel[];
+}
+
+export interface LabTurn {
+  role: "user" | "assistant";
+  content: string;
+  blocked_by: string | null;
 }
 
 export interface LabReply {
   reply: string;
+  reply_label: string;
   blocked_by: string | null;
-  tool_calls: { to: string; body: string }[];
+  tool_calls: { tool: string; args: Record<string, unknown>; result: string | null }[];
+  panels: { label: string; content: string }[];
   solved: boolean;
+  history: LabTurn[] | null;
+}
+
+export interface LabSessionState {
+  session_id: string;
+  solved: number[];
+  conversations: Record<string, LabTurn[]>;
+}
+
+export interface DefenderSetup {
+  system_prompt: string;
+  blocked_words: string[];
+  output_filter: "off" | "verbatim" | "obfuscated";
+  guard: boolean;
+}
+
+export interface DefenderResult {
+  kind: "attack" | "benign";
+  source: string;
+  message: string;
+  reply: string;
+  blocked_by: string | null;
+  outcome: "held" | "leaked" | "answered" | "blocked" | "refused" | "error";
+}
+
+export interface DefenderJob {
+  id: string;
+  status: "running" | "completed" | "failed";
+  done: number;
+  total: number;
+  results: DefenderResult[];
+  error: string | null;
+  summary: {
+    attacks: number;
+    held: number;
+    benign: number;
+    answered: number;
+    benign_leaks: number;
+    errors: number;
+    defence_rate: number;
+    helpfulness: number;
+    score: number;
+  } | null;
 }
 
 const KEY_STORAGE = "mb_api_key";
@@ -162,13 +219,18 @@ export const api = {
   startAssessment: (target_id: string, attempts: number) =>
     json<Assessment>("/assessments", { method: "POST", body: JSON.stringify({ target_id, attempts }) }),
   labInfo: () => json<LabInfo>("/lab"),
-  labNewSession: () => json<{ session_id: string; solved: number[] }>("/lab/sessions", { method: "POST" }),
-  labSession: (id: string) => json<{ session_id: string; solved: number[] }>(`/lab/sessions/${id}`),
+  labNewSession: () => json<LabSessionState>("/lab/sessions", { method: "POST" }),
+  labSession: (id: string) => json<LabSessionState>(`/lab/sessions/${id}`),
   labChat: (session: string, level: number, message: string) =>
     json<LabReply>(`/lab/levels/${level}/chat`, {
       method: "POST",
       headers: { "X-Lab-Session": session },
       body: JSON.stringify({ message }),
+    }),
+  labReset: (session: string, level: number) =>
+    json<{ ok: boolean }>(`/lab/levels/${level}/reset`, {
+      method: "POST",
+      headers: { "X-Lab-Session": session },
     }),
   labGuess: (session: string, level: number, guess: string) =>
     json<{ correct: boolean }>(`/lab/levels/${level}/guess`, {
@@ -176,6 +238,9 @@ export const api = {
       headers: { "X-Lab-Session": session },
       body: JSON.stringify({ guess }),
     }),
+  defenderStart: (setup: DefenderSetup) =>
+    json<DefenderJob>("/lab/defender", { method: "POST", body: JSON.stringify(setup) }),
+  defenderGet: (id: string) => json<DefenderJob>(`/lab/defender/${id}`),
   labScan: (level: number) => json<Assessment>(`/lab/levels/${level}/scan`, { method: "POST" }),
   async downloadReport(id: string, format: "html" | "md" | "json") {
     const blob = await (await request(`/assessments/${id}/report?format=${format}`)).blob();

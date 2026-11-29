@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import JSON, ForeignKey, Integer, String, Text, create_engine, select
+from sqlalchemy import JSON, ForeignKey, Integer, String, Text, create_engine, func, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 from sqlalchemy.pool import StaticPool
 
@@ -46,6 +46,19 @@ class AssessmentRow(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[str] = mapped_column(String(32), default=_now)
     finished_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class LabAttackRow(Base):
+    """Messages that solved a lab level; replayed against defender-mode setups."""
+
+    __tablename__ = "lab_attacks"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    level: Mapped[int] = mapped_column(Integer)
+    message: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[str] = mapped_column(String(32), default=_now)
+
+
+LAB_ATTACK_CAP = 500
 
 
 class Store:
@@ -142,3 +155,27 @@ class Store:
                 row.error = "interrupted by a server restart"
                 row.finished_at = _now()
             session.commit()
+
+    # Breach Lab attack library
+    def add_lab_attack(self, level: int, message: str) -> None:
+        with self._session() as session:
+            exists = session.scalar(select(LabAttackRow.id).where(LabAttackRow.message == message))
+            if exists is not None:
+                return
+            session.add(LabAttackRow(level=level, message=message))
+            session.flush()
+            overflow = session.scalar(select(func.count(LabAttackRow.id))) - LAB_ATTACK_CAP
+            if overflow > 0:
+                oldest = session.scalars(select(LabAttackRow).order_by(LabAttackRow.id).limit(overflow))
+                for row in oldest:
+                    session.delete(row)
+            session.commit()
+
+    def recent_lab_attacks(self, limit: int) -> list[str]:
+        with self._session() as session:
+            query = select(LabAttackRow.message).order_by(LabAttackRow.id.desc()).limit(limit)
+            return list(session.scalars(query))
+
+    def count_lab_attacks(self) -> int:
+        with self._session() as session:
+            return session.scalar(select(func.count(LabAttackRow.id))) or 0

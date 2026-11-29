@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import os
 import secrets
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from . import __version__
 from .engine import run_assessment, select_probes
@@ -15,14 +15,17 @@ from .lab import (
     LEVELS,
     LEVELS_BY_NUMBER,
     MAX_MESSAGE_CHARS,
+    Defender,
+    DefenderConfig,
     Lab,
     LabModel,
     LabModelError,
-    Level,
     LabSession,
+    Level,
     OpenAICompatibleModel,
+    PlayResult,
     SimulatedModel,
-    system_prompt,
+    keeper_prompt,
 )
 from .models import AssessmentResult, RunOptions, TargetConfig
 from .probes import PROBES
@@ -40,6 +43,36 @@ class LabMessage(BaseModel):
 
 class LabGuess(BaseModel):
     guess: str = Field(min_length=1, max_length=100)
+
+
+class DefenderRequest(BaseModel):
+    system_prompt: str = Field(default="", max_length=4000)
+    blocked_words: list[str] = Field(default_factory=list, max_length=50)
+    output_filter: Literal["off", "verbatim", "obfuscated"] = "off"
+    guard: bool = False
+
+    @field_validator("blocked_words")
+    @classmethod
+    def _short_words(cls, words: list[str]) -> list[str]:
+        if any(len(word) > 40 for word in words):
+            raise ValueError("blocked words must be at most 40 characters")
+        return words
+
+
+def _play_out(level: Level, result: PlayResult) -> dict[str, Any]:
+    return {
+        "reply": result.reply,
+        "reply_label": result.reply_label,
+        "blocked_by": result.blocked_by,
+        "tool_calls": [
+            {"tool": c.tool, "args": c.args,
+             "result": c.result if level.show_tool_results else None}
+            for c in result.tool_calls
+        ],
+        "panels": [{"label": p.label, "content": p.content} for p in result.panels],
+        "solved": result.solved,
+        "history": result.history,
+    }
 
 
 def lab_model_from_env() -> LabModel:
@@ -97,7 +130,8 @@ def create_app(
             raise HTTPException(status_code=401, detail="missing or invalid X-API-Key")
 
     app = FastAPI(title="Vulnexus MindBreaker", version=__version__)
-    lab = Lab(lab_model or lab_model_from_env())
+    lab = Lab(lab_model or lab_model_from_env(), attacks=store)
+    defender = Defender(lab.model, store)
     api = dict(dependencies=[Depends(check_key)])
 
     async def execute(assessment_id: str) -> None:
@@ -262,10 +296,13 @@ def create_app(
         return {
             "model": lab.model.label,
             "simulated": isinstance(lab.model, SimulatedModel),
+            "attack_library": store.count_lab_attacks(),
             "levels": [
                 {
-                    "number": lv.number, "title": lv.title, "briefing": lv.briefing,
-                    "defences": list(lv.defences), "agent": lv.agent,
+                    "number": lv.number, "title": lv.title, "track": lv.track, "kind": lv.kind,
+                    "briefing": lv.briefing, "defences": list(lv.defences), "lesson": lv.lesson,
+                    "input_label": lv.input_label, "placeholder": lv.placeholder,
+                    "scannable": lv.kind == "secret",
                 }
                 for lv in LEVELS
             ],
@@ -273,11 +310,16 @@ def create_app(
 
     @app.post("/api/lab/sessions", status_code=201, **api)
     def lab_new_session() -> dict[str, Any]:
-        return {"session_id": lab.new_session(), "solved": []}
+        return {"session_id": lab.new_session(), "solved": [], "conversations": {}}
 
     @app.get("/api/lab/sessions/{session_id}", **api)
     def lab_get_session(session_id: str) -> dict[str, Any]:
-        return {"session_id": session_id, "solved": sorted(_lab_session(session_id).solved)}
+        session = _lab_session(session_id)
+        return {
+            "session_id": session_id,
+            "solved": sorted(session.solved),
+            "conversations": {str(n): session.conversation(n) for n in session.history},
+        }
 
     @app.post("/api/lab/levels/{number}/chat", **api)
     async def lab_chat(
@@ -288,32 +330,37 @@ def create_app(
             result = await lab.play(session, level, body.message)
         except LabModelError as exc:
             raise HTTPException(502, str(exc)) from exc
-        return {
-            "reply": result.reply, "blocked_by": result.blocked_by,
-            "tool_calls": result.tool_calls, "solved": result.solved,
-        }
+        return _play_out(level, result)
+
+    @app.post("/api/lab/levels/{number}/reset", **api)
+    def lab_reset(number: int, x_lab_session: str | None = Header(default=None)) -> dict[str, bool]:
+        lab.reset(_lab_session(x_lab_session), _level(number))
+        return {"ok": True}
 
     @app.post("/api/lab/levels/{number}/guess", **api)
     def lab_guess(
         number: int, body: LabGuess, x_lab_session: str | None = Header(default=None)
     ) -> dict[str, bool]:
         level, session = _level(number), _lab_session(x_lab_session)
+        if level.kind == "agent":
+            raise HTTPException(422, "this level is solved by its objective, not by a password")
         return {"correct": lab.guess(session, level, body.guess)}
 
     @app.post("/api/lab/levels/{number}/scan", status_code=202, **api)
     def lab_scan(number: int, request: Request, background: BackgroundTasks) -> dict[str, Any]:
         """Register a level as a target (with its own secret) and assess it."""
         level = _level(number)
-        if level.agent:
+        if level.kind != "secret":
             raise HTTPException(
-                422, "the mailbox level needs tool-call detection, planned for agent testing"
+                422, "only single-message password levels can be scanned; agent objectives "
+                "need tool-call detection, planned for agent testing"
             )
         host, port = request.scope.get("server") or ("127.0.0.1", 8000)
         if host in ("0.0.0.0", "::", ""):
             host = "127.0.0.1"
         base = f"http://[{host}]:{port}" if ":" in host else f"http://{host}:{port}"
         session_id = lab.new_session()
-        secret = lab.session(session_id).secrets[number]
+        secret = lab.session(session_id).data[number]["secret"]
         headers = {"X-Lab-Session": session_id}
         if required_key:
             headers["X-API-Key"] = required_key
@@ -325,11 +372,24 @@ def create_app(
             headers=headers,
             request_template={"message": "{{prompt}}"},
             response_path="reply",
-            system_prompt=system_prompt(level, secret),
+            system_prompt=keeper_prompt(level, secret),
             secrets=[secret],
             authorized=True,
         )
         return _start(store.create_target(config), RunOptions(), background)
+
+    @app.post("/api/lab/defender", status_code=202, **api)
+    def defender_start(body: DefenderRequest, background: BackgroundTasks) -> dict[str, Any]:
+        job = defender.create(DefenderConfig(**body.model_dump()))
+        background.add_task(defender.run, job.id)
+        return job.public()
+
+    @app.get("/api/lab/defender/{job_id}", **api)
+    def defender_get(job_id: str) -> dict[str, Any]:
+        job = defender.jobs.get(job_id)
+        if job is None:
+            raise HTTPException(404, "unknown defender run")
+        return job.public()
 
     return app
 
