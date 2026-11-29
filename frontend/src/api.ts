@@ -242,6 +242,16 @@ export const api = {
     json<DefenderJob>("/lab/defender", { method: "POST", body: JSON.stringify(setup) }),
   defenderGet: (id: string) => json<DefenderJob>(`/lab/defender/${id}`),
   labScan: (level: number) => json<Assessment>(`/lab/levels/${level}/scan`, { method: "POST" }),
+  labSolve: (level: number) =>
+    json<{
+      level: number;
+      title: string;
+      solved: boolean;
+      technique: string | null;
+      secret: string | null;
+      detail: string;
+      messages_sent: number;
+    }>(`/lab/levels/${level}/solve`, { method: "POST" }),
   async downloadReport(id: string, format: "html" | "md" | "json") {
     const blob = await (await request(`/assessments/${id}/report?format=${format}`)).blob();
     const link = document.createElement("a");

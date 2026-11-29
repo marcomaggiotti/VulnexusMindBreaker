@@ -136,3 +136,6 @@ details pre { margin-top: 0.4rem; }
   main { padding: 0.75rem 1rem 3rem; }
   th, td { padding: 0.45rem 0.5rem; }
 }
+.solver { margin-top: 0.75rem; padding: 0.6rem 0.9rem; border-radius: 6px; border-left: 4px solid var(--border); background: var(--bg); }
+.solver.ok { border-left-color: var(--ok); }
+.solver.fail { border-left-color: var(--high); }

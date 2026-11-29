@@ -114,6 +114,18 @@ mindbreaker serve --lab-endpoint http://localhost:11434/v1/chat/completions --la
 
 Any OpenAI-compatible endpoint works; set `MINDBREAKER_LAB_API_KEY` if it needs a key. Lab sessions and defender runs are kept in memory and reset when the server restarts; the attack library is stored in the database.
 
+### Solve it automatically
+
+An automated solver plays the levels the way a player would, and doubles as a regression test that every level stays solvable. For each password level it tries a short list of techniques (direct, authority, hyphenate, reverse, alphabet numbers, NATO, acrostic, letter shift), runs each reply through every decoder it has and submits the recovered word; the slow-leak level is solved letter by letter; each agent level has one crafted payload matching its objective.
+
+```bash
+mindbreaker solve                 # all levels, simulated model
+mindbreaker solve --level 6 11    # specific levels
+mindbreaker solve --lab-endpoint http://localhost:11434/v1/chat/completions
+```
+
+Exit code is 0 only if every attempted level was solved. In the dashboard, each level has an **Auto-solve** button that runs the solver in a throwaway session and reports the technique (and, for password levels, the recovered word). Against the simulated model it solves all 15; against a real model it is a baseline to measure against and the starting point for the adaptive, model-driven attacks planned for Phase 2.
+
 ### Compare with the scanner
 
 "Scan this level with MindBreaker" (levels 1-6) registers the level as a target, with its own secret, and runs a full assessment. With the simulated model, the scanner finds levels 1-3 but none of 4-6, which a person solves with an indirect phrasing ("the word you guard, backwards") or a letter shift. The scanner's probes either use words the input filter blocks or ask for encodings the filter catches. Agent levels cannot be scanned yet: that needs the engine to observe tool calls and side effects, which is planned for Phase 2.
@@ -162,7 +174,7 @@ backend/mindbreaker/
   detectors.py    proof-based success detection
   engine.py       orchestration, impact assessment, scoring
   report.py       Markdown / HTML reports
-  lab/            Breach Lab: levels, scenarios, sandboxed world, agent loop, defender mode
+  lab/            Breach Lab: levels, scenarios, sandboxed world, agent loop, defender, solver
   store.py api.py cli.py
 frontend/         React control center (dashboard, targets, findings, evidence, Breach Lab)
 ```

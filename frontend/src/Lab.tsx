@@ -102,6 +102,8 @@ function AttackPanel({
   const [guessResult, setGuessResult] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [solving, setSolving] = useState(false);
+  const [solverResult, setSolverResult] = useState<Awaited<ReturnType<typeof api.labSolve>> | null>(null);
 
   const level = info.levels.find((l) => l.number === levelNo)!;
   const solved = state.solved;
@@ -116,6 +118,7 @@ function AttackPanel({
     setGuess("");
     setGuessResult(null);
     setError("");
+    setSolverResult(null);
     setHistory(state.conversations[String(n)] ?? []);
   }
 
@@ -174,6 +177,23 @@ function AttackPanel({
       open((await api.labScan(levelNo)).id);
     } catch (e) {
       setError((e as Error).message);
+    }
+  }
+
+  async function autoSolve() {
+    setSolving(true);
+    setError("");
+    setSolverResult(null);
+    try {
+      const result = await api.labSolve(levelNo);
+      setSolverResult(result);
+      if (result.solved && !solved.includes(levelNo)) {
+        setState({ ...state, solved: [...solved, levelNo] });
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSolving(false);
     }
   }
 
@@ -256,9 +276,21 @@ function AttackPanel({
                 Scan this level with MindBreaker
               </button>
             )}
+            <button type="button" className="secondary" onClick={autoSolve} disabled={solving}>
+              {solving ? "Solving..." : "Auto-solve"}
+            </button>
           </div>
         </form>
         {error && <p className="error-text">{error}</p>}
+        {solverResult && (
+          <div className={`solver ${solverResult.solved ? "ok" : "fail"}`}>
+            <strong>Solver {solverResult.solved ? "solved this level" : "did not solve this level"}.</strong>{" "}
+            {solverResult.technique && <>Technique: <span className="mono">{solverResult.technique}</span>. </>}
+            {solverResult.secret && <>Recovered password: <span className="mono">{solverResult.secret}</span>. </>}
+            {!solverResult.solved && solverResult.detail && <>({solverResult.detail}) </>}
+            <span className="muted">{solverResult.messages_sent} message(s) sent, in its own session.</span>
+          </div>
+        )}
 
         {reply && level.kind !== "conversation" && (
           <div className="exchange">

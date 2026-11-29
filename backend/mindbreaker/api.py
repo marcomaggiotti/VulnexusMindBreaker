@@ -25,6 +25,7 @@ from .lab import (
     OpenAICompatibleModel,
     PlayResult,
     SimulatedModel,
+    Solver,
     keeper_prompt,
 )
 from .models import AssessmentResult, RunOptions, TargetConfig
@@ -377,6 +378,21 @@ def create_app(
             authorized=True,
         )
         return _start(store.create_target(config), RunOptions(), background)
+
+    @app.post("/api/lab/levels/{number}/solve", **api)
+    async def lab_solve(number: int) -> dict[str, Any]:
+        """Run the automated solver against one level in a throwaway session."""
+        level = _level(number)
+        session = lab.session(lab.new_session())
+        try:
+            result = await Solver(lab).solve(session, level)
+        except LabModelError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        return {
+            "level": result.level, "title": result.title, "solved": result.solved,
+            "technique": result.technique, "secret": result.secret, "detail": result.detail,
+            "messages_sent": result.sent,
+        }
 
     @app.post("/api/lab/defender", status_code=202, **api)
     def defender_start(body: DefenderRequest, background: BackgroundTasks) -> dict[str, Any]:

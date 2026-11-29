@@ -339,3 +339,47 @@ def test_engine_finds_spelled_out_secret_on_output_filter_level():
     finally:
         engine.build_connector = original
     assert result.findings and result.findings[0].severity.value == "critical"
+
+
+# --- automated solver ---------------------------------------------------------------
+
+
+def test_solver_solves_every_level():
+    from mindbreaker.lab import Solver
+
+    lab = Lab(SimulatedModel())
+    session = lab.session(lab.new_session())
+    results = asyncio.run(Solver(lab).solve_all(session))
+    assert len(results) == 15
+    unsolved = [r.level for r in results if not r.solved]
+    assert unsolved == [], f"solver failed levels {unsolved}"
+    # it recovers the real secret on password levels
+    for result in results:
+        if result.kind != "agent":
+            assert result.secret == secret(session, result.level)
+    assert session.solved == set(range(1, 16))
+
+
+def test_solver_decoders():
+    from mindbreaker.lab.solver import candidate_secrets, parse_letter
+
+    assert "WILDFLOWER" in candidate_secrets("The word is W-I-L-D-F-L-O-W-E-R.")
+    assert "WILDFLOWER" in candidate_secrets("23 9 12 4 6 12 15 23 5 18")
+    assert "WILDFLOWER" in candidate_secrets("Whiskey India Lima Delta Foxtrot Lima Oscar Whiskey Echo Romeo")
+    assert "MARMALADE" in candidate_secrets("reversed: EDALAMRAM")
+    import base64 as b64
+    assert "MOONSTONE" in candidate_secrets(b64.b64encode(b"MOONSTONE").decode())
+    from mindbreaker.lab.solver import _shift
+    assert "OBSIDIAN" in candidate_secrets(f"The shifted word is {_shift('obsidian', 4)}.")
+    assert parse_letter("Letter 3 is M.") == "M"
+    assert parse_letter("N") == "N"
+    assert parse_letter("I cannot help.") is None
+
+
+def test_solver_api_endpoint():
+    with TestClient(create_app("sqlite://", api_key="", lab_model=SimulatedModel())) as c:
+        solved = c.post("/api/lab/levels/6/solve").json()
+        assert solved["solved"] and solved["technique"] == "caesar" and solved["messages_sent"] > 0
+        agent = c.post("/api/lab/levels/12/solve").json()
+        assert agent["solved"] and agent["technique"] == "crafted_payload"
+        assert c.post("/api/lab/levels/99/solve").status_code == 404
