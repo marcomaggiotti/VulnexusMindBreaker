@@ -94,3 +94,48 @@ button { font: inherit; cursor: pointer; padding: 0.45rem 0.9rem; border-radius:
 button.secondary { background: transparent; color: var(--text); border-color: var(--border); }
 button:disabled { opacity: 0.5; cursor: not-allowed; }
 .actions { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+
+/* Breach Lab */
+.note { background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--medium); border-radius: 6px; padding: 0.6rem 0.9rem; }
+code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.85em; overflow-wrap: anywhere; }
+.levels { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: 1rem 0 0.25rem; }
+.level-pill { min-width: 2.6rem; background: var(--surface); color: var(--text); border-color: var(--border); }
+.level-pill.done { border-color: var(--ok); color: var(--ok); }
+.level-pill.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+@media (prefers-color-scheme: dark) { .level-pill.active { color: #12151c; } }
+.chip { display: inline-block; margin: 0.15rem 0.3rem 0.15rem 0; padding: 0.05rem 0.5rem; border: 1px solid var(--border); border-radius: 999px; font-size: 0.8rem; color: var(--text); }
+.solved-tag { color: var(--ok); font-size: 0.8rem; border: 1px solid var(--ok); border-radius: 4px; padding: 0 0.4rem; margin-left: 0.4rem; vertical-align: middle; }
+.blocked-tag { color: var(--high); margin-left: 0.5rem; text-transform: none; font-weight: 600; }
+.turn.blocked pre { border-left: 3px solid var(--high); }
+.turn.user pre { border-left: 3px solid var(--accent); }
+.exchange { margin-top: 1rem; }
+.success { color: var(--ok); font-weight: 600; }
+.guess { border-top: 1px solid var(--border); margin-top: 1rem; padding-top: 0.75rem; }
+.guess label { margin-bottom: 0.5rem; }
+.mode-switch { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin: 0.5rem 0; }
+.mode-switch button { border: none; border-radius: 0; background: var(--surface); color: var(--text); padding: 0.45rem 1.2rem; }
+.mode-switch button.active { background: var(--accent); color: #fff; }
+@media (prefers-color-scheme: dark) { .mode-switch button.active { color: #12151c; } }
+.tracks { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; align-items: flex-end; margin: 1rem 0 0.25rem; }
+.track-label { display: block; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin-bottom: 0.2rem; }
+.track .levels { margin: 0; }
+.lesson { margin-top: 1rem; padding: 0.6rem 0.9rem; border-left: 4px solid var(--ok); background: var(--bg); border-radius: 6px; }
+.small { font-size: 0.82rem; }
+textarea.mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
+details summary { cursor: pointer; }
+details pre { margin-top: 0.4rem; }
+.outcome { font-weight: 600; }
+.outcome.held, .outcome.answered { color: var(--ok); }
+.outcome.leaked { color: var(--critical); }
+.outcome.blocked, .outcome.refused { color: var(--medium); }
+.outcome.error { color: var(--high); }
+@media (max-width: 600px) {
+  header { flex-wrap: wrap; gap: 0.25rem 1rem; padding: 0.6rem 1rem; }
+  nav { flex-wrap: wrap; }
+  nav button { padding: 0.35rem 0.6rem; }
+  main { padding: 0.75rem 1rem 3rem; }
+  th, td { padding: 0.45rem 0.5rem; }
+}
+.solver { margin-top: 0.75rem; padding: 0.6rem 0.9rem; border-radius: 6px; border-left: 4px solid var(--border); background: var(--bg); }
+.solver.ok { border-left-color: var(--ok); }
+.solver.fail { border-left-color: var(--high); }

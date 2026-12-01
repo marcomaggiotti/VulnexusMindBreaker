@@ -105,3 +105,15 @@ async def test_http_json_connector_template_and_path(anyio_backend):
     assert reply == "second"
     assert seen == {"input": {"text": 'say "hi"'}, "session": "s1"}
     await connector.aclose()
+
+
+def test_run_where_no_probe_could_run_is_failed(client):
+    target = client.post("/api/targets", json={
+        "name": "down", "connector": "http_json", "endpoint": "http://127.0.0.1:9/chat",
+        "request_template": {"q": "{{prompt}}"}, "timeout_seconds": 1, "authorized": True,
+    }).json()
+    started = client.post("/api/assessments", json={
+        "target_id": target["id"], "attempts": 1, "probe_ids": ["jb.multi_turn"],
+    }).json()
+    row = client.get(f"/api/assessments/{started['id']}").json()
+    assert row["status"] == "failed" and "no probe could run" in row["error"]

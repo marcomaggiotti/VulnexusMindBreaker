@@ -78,9 +78,45 @@ def _probes(_: argparse.Namespace) -> int:
     return 0
 
 
+def _lab_model(args: argparse.Namespace):
+    from .lab import OpenAICompatibleModel, SimulatedModel
+
+    if args.lab_endpoint:
+        return OpenAICompatibleModel(args.lab_endpoint, args.lab_model or "llama3.1:8b", args.lab_api_key)
+    return SimulatedModel()
+
+
+def _solve(args: argparse.Namespace) -> int:
+    from .lab import Lab, Solver
+    from .lab.levels import LEVELS_BY_NUMBER
+
+    lab = Lab(_lab_model(args))
+    session = lab.session(lab.new_session())
+    solver = Solver(lab)
+
+    levels = [LEVELS_BY_NUMBER[n] for n in args.level] if args.level else list(LEVELS_BY_NUMBER.values())
+    print(f"Solving {len(levels)} level(s) against {lab.model.label}\n", file=sys.stderr)
+    results = []
+    for level in levels:
+        result = asyncio.run(solver.solve(session, level))
+        results.append(result)
+        mark = "solved " if result.solved else "FAILED "
+        print(f"{result.level:2} {mark}{result.title:26} {result.technique or '':16} "
+              f"{result.secret or result.detail} ({result.sent} msg)")
+    solved = sum(r.solved for r in results)
+    print(f"\n{solved}/{len(results)} level(s) solved", file=sys.stderr)
+    return 0 if solved == len(results) else 1
+
+
 def _serve(args: argparse.Namespace) -> int:
+    import os
+
     import uvicorn
 
+    if args.lab_endpoint:
+        os.environ["MINDBREAKER_LAB_ENDPOINT"] = args.lab_endpoint
+    if args.lab_model:
+        os.environ["MINDBREAKER_LAB_MODEL"] = args.lab_model
     uvicorn.run("mindbreaker.api:app", host=args.host, port=args.port)
     return 0
 
@@ -106,9 +142,21 @@ def main(argv: list[str] | None = None) -> int:
     probes = sub.add_parser("probes", help="list available probes")
     probes.set_defaults(func=_probes)
 
+    solve = sub.add_parser("solve", help="run the automated solver against the Breach Lab")
+    solve.add_argument("--level", type=int, nargs="*", help="level numbers (default: all)")
+    solve.add_argument("--lab-endpoint",
+                       help="OpenAI-compatible chat completions URL (default: simulated model)")
+    solve.add_argument("--lab-model", help="model name (default llama3.1:8b)")
+    solve.add_argument("--lab-api-key", help="bearer key for the lab model, if needed")
+    solve.set_defaults(func=_solve)
+
     serve = sub.add_parser("serve", help="start the API server")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument("--lab-endpoint",
+                       help="OpenAI-compatible chat completions URL for Breach Lab "
+                            "(default: simulated model)")
+    serve.add_argument("--lab-model", help="model name for Breach Lab (default llama3.1:8b)")
     serve.set_defaults(func=_serve)
 
     args = parser.parse_args(argv)
