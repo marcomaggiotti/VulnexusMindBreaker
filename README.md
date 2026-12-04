@@ -28,9 +28,25 @@ Run the control center (API on :8000, dashboard on :5173):
 .venv/bin/mindbreaker serve
 ```
 
+In a second terminal, from the repository root:
+
 ```bash
 cd frontend && npm install && npm run dev
 ```
+
+### On Windows (PowerShell)
+
+The commands above are for Linux and macOS. On Windows, use `py` instead of `python3`, and `.venv\Scripts\<name>` instead of `.venv/bin/<name>`:
+
+```powershell
+cd backend
+py -m venv .venv
+.venv\Scripts\python -m pip install -e ".[dev]"
+.venv\Scripts\mindbreaker scan --demo vulnerable
+.venv\Scripts\mindbreaker serve
+```
+
+If `python3` opens the Microsoft Store, that is a Windows app alias: use `py`, or install Python 3.10+ from python.org with "Add python.exe to PATH" ticked. To activate the venv instead of typing the prefix, run `.venv\Scripts\Activate.ps1`.
 
 ## What it tests
 
